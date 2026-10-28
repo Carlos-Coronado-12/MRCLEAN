@@ -15,6 +15,7 @@ import { ReviewsModal } from '../components/ReviewsModal';
 import { MascotModal } from '../components/MascotModal';
 import { MascotWidget } from '../components/MascotWidget';
 import { WhatsAppIcon } from '../components/WhatsAppIcon';
+import { EarningsStatsSection } from '../components/EarningsStatsSection';
 import {
   Search, Plus, RefreshCw, Copy, Check, QrCode, ExternalLink, DollarSign,
   Package, Clock, CheckCircle2, AlertCircle, Eye, Edit3, Filter, Sparkles, TrendingUp, UserCheck, Trash2, Instagram, Camera, Star, Smile
@@ -27,6 +28,8 @@ export const AdminDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout })
   // Search & Filter state
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [activeDateRange, setActiveDateRange] = useState<{ start: Date; end: Date } | null>(null);
+  const [syncTableWithDate, setSyncTableWithDate] = useState<boolean>(true);
 
   // Modals state
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -134,7 +137,16 @@ export const AdminDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout })
 
     const matchesStatus = statusFilter === 'all' ? true : o.status === statusFilter;
 
-    return matchesSearch && matchesStatus;
+    let matchesDate = true;
+    if (syncTableWithDate && activeDateRange) {
+      const dStr = o.reception_date || o.created_at;
+      if (dStr) {
+        const orderTime = new Date(dStr).getTime();
+        matchesDate = orderTime >= activeDateRange.start.getTime() && orderTime <= activeDateRange.end.getTime();
+      }
+    }
+
+    return matchesSearch && matchesStatus && matchesDate;
   });
 
   return (
@@ -224,52 +236,14 @@ export const AdminDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout })
           </div>
         </div>
 
-        {/* Dashboard KPIs Grid */}
-        <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 sm:gap-4">
-          
-          <div className="bg-dark-900 border border-dark-700 rounded-2xl p-4 space-y-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 text-gold-400" /> Pedidos Hoy
-            </span>
-            <p className="text-2xl font-black text-white">{ordersToday}</p>
-          </div>
-
-          <div className="bg-dark-900 border border-blue-500/20 rounded-2xl p-4 space-y-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-blue-400 flex items-center gap-1">
-              <RefreshCw className="w-3.5 h-3.5" /> En Proceso
-            </span>
-            <p className="text-2xl font-black text-blue-400">{inProgressCount}</p>
-          </div>
-
-          <div className="bg-dark-900 border border-emerald-500/20 rounded-2xl p-4 space-y-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Pedidos Listos
-            </span>
-            <p className="text-2xl font-black text-emerald-400">{readyCount}</p>
-          </div>
-
-          <div className="bg-dark-900 border border-purple-500/20 rounded-2xl p-4 space-y-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300 flex items-center gap-1">
-              <Package className="w-3.5 h-3.5" /> Entregados
-            </span>
-            <p className="text-2xl font-black text-purple-300">{deliveredCount}</p>
-          </div>
-
-          <div className="bg-dark-900 border border-gold-500/30 rounded-2xl p-4 space-y-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-gold-400 flex items-center gap-1">
-              <TrendingUp className="w-3.5 h-3.5" /> Total Vendido
-            </span>
-            <p className="text-xl font-black text-gold-400 font-mono">${totalRevenue.toFixed(2)}</p>
-          </div>
-
-          <div className="bg-dark-900 border border-amber-500/20 rounded-2xl p-4 space-y-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1">
-              <DollarSign className="w-3.5 h-3.5" /> Por Cobrar
-            </span>
-            <p className="text-xl font-black text-amber-400 font-mono">${pendingCollection.toFixed(2)}</p>
-          </div>
-
-        </div>
+        {/* Dynamic Earnings & Stats Section with Monthly Breakdown & Calendar Pickers */}
+        <EarningsStatsSection
+          orders={orders}
+          onPeriodChange={(range) => setActiveDateRange(range)}
+          syncWithTable={syncTableWithDate}
+          onToggleSyncWithTable={(val) => setSyncTableWithDate(val)}
+          totalFilteredInTableCount={filteredOrders.length}
+        />
 
         {/* Search & Filter Bar */}
         <div className="bg-dark-900 border border-dark-700 rounded-2xl p-4 flex flex-col md:flex-row items-center justify-between gap-4">
