@@ -1,5 +1,5 @@
 import { supabase, isDemoMode } from '../lib/supabaseClient';
-import { Order, OrderItem, OrderStatus, BusinessSettings, Customer, Product, PickupRequest, PickupStatus, Promotion, PromoType, PortfolioItem, Review } from '../types/database';
+import { Order, OrderItem, OrderStatus, BusinessSettings, Customer, Product, PickupRequest, PickupStatus, Promotion, PromoType, PortfolioItem, Review, LoyaltyTransaction, LoyaltyTransactionType } from '../types/database';
 
 const LOCAL_STORAGE_ORDERS_KEY = 'mrclean_orders_db_v1';
 const LOCAL_STORAGE_SETTINGS_KEY = 'mrclean_settings_db_v1';
@@ -9,6 +9,10 @@ const LOCAL_STORAGE_PICKUPS_KEY = 'mrclean_pickups_db_v1';
 const LOCAL_STORAGE_PROMOTIONS_KEY = 'mrclean_promotions_db_v1';
 const LOCAL_STORAGE_PORTFOLIO_KEY = 'mrclean_portfolio_db_v1';
 const LOCAL_STORAGE_REVIEWS_KEY = 'mrclean_reviews_db_v1';
+const LOCAL_STORAGE_LOYALTY_TX_KEY = 'mrclean_loyalty_tx_db_v1';
+
+export const LOYALTY_STAMPS_GOAL = 5;
+export const LOYALTY_REWARD_LABEL = '1 Limpieza Básica Gratis';
 
 
 export const isUuid = (id?: string): boolean => {
@@ -247,6 +251,13 @@ export async function saveOrder(
     }
 
     saveLocalOrders(orders);
+
+    if (updatedOrder.status === 'delivered') {
+      await awardLoyaltyStampForOrder(updatedOrder).catch(err =>
+        console.warn('Demo loyalty stamp award warning:', err)
+      );
+    }
+
     return updatedOrder;
   }
 
@@ -328,10 +339,16 @@ export async function saveOrder(
     }
 
     if (orderData.customer_name && orderData.customer_phone) {
-      saveCustomer({
+      await saveCustomer({
         name: orderData.customer_name,
         phone: orderData.customer_phone
       }).catch(err => console.warn('Auto-save customer warning:', err));
+    }
+
+    if (savedOrder.status === 'delivered') {
+      await awardLoyaltyStampForOrder(savedOrder).catch(err =>
+        console.warn('Loyalty stamp award warning:', err)
+      );
     }
 
     const fullOrder = await fetchOrderByToken(savedOrder.public_token);
@@ -366,6 +383,13 @@ export async function updateOrderStatus(
 
       orders[idx] = current;
       saveLocalOrders(orders);
+
+      if (newStatus === 'delivered') {
+        await awardLoyaltyStampForOrder(current).catch(err =>
+          console.warn('Demo loyalty stamp award warning:', err)
+        );
+      }
+
       return { order: current, autoNotificationAttempted: autoSent };
     }
   }
@@ -402,6 +426,12 @@ export async function updateOrderStatus(
       }
     }
 
+    if (newStatus === 'delivered' && updated) {
+      await awardLoyaltyStampForOrder(updated as Order).catch(err =>
+        console.warn('Loyalty stamp award warning:', err)
+      );
+    }
+
     return { order: updated as Order, autoNotificationAttempted: autoSent };
   } catch (err) {
     console.error('Error actualizando estado:', err);
@@ -434,7 +464,8 @@ export async function fetchBusinessSettings(): Promise<BusinessSettings | null> 
 export function generateWhatsAppLink(
   order: Order,
   eventType: 'new_order' | 'ready' | 'delivered' | 'custom' | 'contact_store',
-  overridePhone?: string
+  overridePhone?: string,
+  loyaltyStamps?: number
 ): string {
   let targetPhone = overridePhone || '';
   if (!targetPhone) {
@@ -475,7 +506,18 @@ export function generateWhatsAppLink(
     text = `*MR CLEAN SNEAKERS*\n\n¡Hola *${order.customer_name}*!\n\nTus tenis han quedado listos y están preparados para entrega.\n\n*Orden:* #${order.order_number}\n*Estado:* LISTO PARA ENTREGA${balanceNotice}\n\nConsulta los detalles y fotos finales aquí:\n${publicUrl}\n\n¡Te esperamos en tienda!`;
   } else if (eventType === 'delivered') {
     const reviewUrl = `${baseUrl}/pedido/${order.public_token}#resena`;
-    text = `MR CLEAN SNEAKERS\n\nMuchas gracias por tu preferencia, ${order.customer_name}.\n\nTu orden #${order.order_number} ha sido completada y entregada con éxito. Esperamos que disfrutes tus tenis como nuevos.\n\nTu opinión es muy importante para nosotros.\nNos encantaría conocer tu experiencia. Por favor, déjanos tu reseña y calificación en el siguiente enlace:\n\n${reviewUrl}\n\n¡No olvides seguirnos en Instagram! Síguenos para conocer nuestros trabajos, promociones y novedades. Nos encuentras como @mr.clean_sneakerss.\nhttps://www.instagram.com/mr.clean_sneakerss?fqnt=MXdzZ3A0amJ1c2x5dw%3D%3D&utm_source=qr\n\n¡Esperamos verte pronto de nuevo! Gracias por confiar en MR CLEAN SNEAKERS.`;
+    let loyaltyFooter = '';
+    if (typeof loyaltyStamps === 'number') {
+      const remaining = Math.max(0, LOYALTY_STAMPS_GOAL - loyaltyStamps);
+      if (loyaltyStamps >= LOYALTY_STAMPS_GOAL) {
+        loyaltyFooter = `\n\nLoyalty Card: ¡Felicidades! Ya completaste tus ${LOYALTY_STAMPS_GOAL} sellos y tienes 1 limpieza básica gratis disponible en tu próxima orden.`;
+      } else if (remaining === 1) {
+        loyaltyFooter = `\n\nLoyalty Card: Llevas ${loyaltyStamps}/${LOYALTY_STAMPS_GOAL} sellos, solo te falta 1 sello para tu limpieza básica gratis.`;
+      } else {
+        loyaltyFooter = `\n\nLoyalty Card: Llevas ${loyaltyStamps}/${LOYALTY_STAMPS_GOAL} sellos, te faltan ${remaining} sellos para tu limpieza básica gratis.`;
+      }
+    }
+    text = `MR CLEAN SNEAKERS\n\nMuchas gracias por tu preferencia, ${order.customer_name}.\n\nTu orden #${order.order_number} ha sido completada y entregada con éxito. Esperamos que disfrutes tus tenis como nuevos.\n\nTu opinión es muy importante para nosotros.\nNos encantaría conocer tu experiencia. Por favor, déjanos tu reseña y calificación en el siguiente enlace:\n\n${reviewUrl}\n\n¡No olvides seguirnos en Instagram! Síguenos para conocer nuestros trabajos, promociones y novedades. Nos encuentras como @mr.clean_sneakerss.\nhttps://www.instagram.com/mr.clean_sneakerss?fqnt=MXdzZ3A0amJ1c2x5dw%3D%3D&utm_source=qr\n\n¡Esperamos verte pronto de nuevo! Gracias por confiar en MR CLEAN SNEAKERS.${loyaltyFooter}`;
   } else if (eventType === 'contact_store') {
     text = `*MR CLEAN SNEAKERS*\n\n¡Hola! Me gustaría hacer otro pedido.`;
   } else {
@@ -1956,6 +1998,474 @@ export async function deleteReview(identifier: string): Promise<void> {
     console.warn('Advertencia eliminando reseña en Supabase:', err);
   }
 }
+
+// ==========================================================
+// LOYALTY CARD (TARJETA DE SELLOS DIGITAL)
+// 1 sello por orden entregada | 5 sellos = 1 limpieza básica gratis
+// ==========================================================
+
+function generateLoyaltyToken(): string {
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let result = 'MCL-';
+  for (let i = 0; i < 10; i++) {
+    result += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return result;
+}
+
+function normalizePhoneDigits(phone?: string): string {
+  return (phone || '').replace(/\D/g, '');
+}
+
+function phonesMatch(a?: string, b?: string): boolean {
+  const da = normalizePhoneDigits(a);
+  const db = normalizePhoneDigits(b);
+  if (!da || !db) return false;
+  if (da === db) return true;
+  if (da.length >= 10 && db.length >= 10) {
+    return da.slice(-10) === db.slice(-10);
+  }
+  return false;
+}
+
+function getLocalLoyaltyTransactions(): LoyaltyTransaction[] {
+  const data = localStorage.getItem(LOCAL_STORAGE_LOYALTY_TX_KEY);
+  if (data) {
+    try {
+      return JSON.parse(data);
+    } catch {}
+  }
+  return [];
+}
+
+function saveLocalLoyaltyTransactions(txs: LoyaltyTransaction[]): void {
+  localStorage.setItem(LOCAL_STORAGE_LOYALTY_TX_KEY, JSON.stringify(txs));
+}
+
+function hydrateCustomerLoyalty(c: Customer): Customer {
+  return {
+    ...c,
+    loyalty_token: c.loyalty_token || generateLoyaltyToken(),
+    stamps_balance: typeof c.stamps_balance === 'number' ? c.stamps_balance : 0,
+    total_stamps_earned: typeof c.total_stamps_earned === 'number' ? c.total_stamps_earned : 0,
+    rewards_redeemed: typeof c.rewards_redeemed === 'number' ? c.rewards_redeemed : 0
+  };
+}
+
+export async function ensureCustomerLoyaltyRecord(
+  name: string,
+  phone: string
+): Promise<Customer | null> {
+  if (!phone?.trim()) return null;
+
+  if (isDemoMode) {
+    const custs = getLocalCustomers();
+    let idx = custs.findIndex(c => phonesMatch(c.phone, phone));
+    if (idx !== -1) {
+      const hydrated = hydrateCustomerLoyalty(custs[idx]);
+      custs[idx] = hydrated;
+      saveLocalCustomers(custs);
+      return hydrated;
+    }
+    const created: Customer = {
+      id: `cust-${Date.now()}`,
+      name: name.trim() || 'Cliente',
+      phone: phone.trim(),
+      loyalty_token: generateLoyaltyToken(),
+      stamps_balance: 0,
+      total_stamps_earned: 0,
+      rewards_redeemed: 0,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    };
+    custs.push(created);
+    saveLocalCustomers(custs);
+    return created;
+  }
+
+  try {
+    // Buscar por teléfono exacto primero y luego por coincidencia de últimos 10 dígitos (sin espacios/guiones)
+    const { data: exactMatch } = await supabase
+      .from('customers')
+      .select('*')
+      .eq('phone', phone.trim())
+      .maybeSingle();
+
+    let existing: Customer | undefined = (exactMatch as Customer) || undefined;
+
+    if (!existing) {
+      const { data: allCustomers } = await supabase
+        .from('customers')
+        .select('*');
+      existing = (allCustomers || []).find((c: Customer) => phonesMatch(c.phone, phone));
+    }
+    if (existing) {
+      if (!existing.loyalty_token) {
+        const token = generateLoyaltyToken();
+        const { data: updated } = await supabase
+          .from('customers')
+          .update({ loyalty_token: token })
+          .eq('id', existing.id)
+          .select()
+          .single();
+        return (updated as Customer) || { ...existing, loyalty_token: token };
+      }
+      return existing as Customer;
+    }
+
+    // Crear cliente nuevo con su Loyalty Card en 0
+    const { data: inserted, error } = await supabase
+      .from('customers')
+      .insert([{
+        name: name.trim() || 'Cliente',
+        phone: phone.trim(),
+        loyalty_token: generateLoyaltyToken(),
+        stamps_balance: 0,
+        total_stamps_earned: 0,
+        rewards_redeemed: 0
+      }])
+      .select()
+      .single();
+
+    if (error) {
+      console.warn('No se pudo crear cliente para loyalty:', error.message);
+      return null;
+    }
+    return inserted as Customer;
+  } catch (err) {
+    console.warn('Error en ensureCustomerLoyaltyRecord:', err);
+    return null;
+  }
+}
+
+export async function awardLoyaltyStampForOrder(
+  order: Pick<Order, 'id' | 'order_number' | 'customer_name' | 'customer_phone'>
+): Promise<{ awarded: boolean; customer: Customer | null }> {
+  const customer = await ensureCustomerLoyaltyRecord(order.customer_name, order.customer_phone);
+  if (!customer || !customer.id) {
+    return { awarded: false, customer: null };
+  }
+
+  if (isDemoMode) {
+    const txs = getLocalLoyaltyTransactions();
+    const alreadyAwarded = txs.some(tx => tx.order_id === order.id && tx.type === 'earn');
+    if (alreadyAwarded) {
+      return { awarded: false, customer };
+    }
+
+    const newTx: LoyaltyTransaction = {
+      id: `ltx-${Date.now()}`,
+      customer_id: customer.id,
+      order_id: order.id,
+      type: 'earn',
+      stamps: 1,
+      note: `Orden #${order.order_number} entregada`,
+      created_at: new Date().toISOString()
+    };
+    txs.unshift(newTx);
+    saveLocalLoyaltyTransactions(txs);
+
+    const custs = getLocalCustomers();
+    const idx = custs.findIndex(c => c.id === customer.id);
+    if (idx !== -1) {
+      const updated = hydrateCustomerLoyalty(custs[idx]);
+      updated.stamps_balance = (updated.stamps_balance || 0) + 1;
+      updated.total_stamps_earned = (updated.total_stamps_earned || 0) + 1;
+      updated.updated_at = new Date().toISOString();
+      custs[idx] = updated;
+      saveLocalCustomers(custs);
+      return { awarded: true, customer: updated };
+    }
+    return { awarded: true, customer };
+  }
+
+  try {
+    // Verificar si ya se otorgó sello por esta orden
+    const { data: existingTx } = await supabase
+      .from('loyalty_transactions')
+      .select('id')
+      .eq('order_id', order.id)
+      .eq('type', 'earn')
+      .maybeSingle();
+
+    if (existingTx) {
+      return { awarded: false, customer };
+    }
+
+    // Insertar transacción (el índice único uq_loyalty_earn_per_order evita duplicados)
+    const { error: txError } = await supabase
+      .from('loyalty_transactions')
+      .insert([{
+        customer_id: customer.id,
+        order_id: order.id,
+        type: 'earn',
+        stamps: 1,
+        note: `Orden #${order.order_number} entregada`
+      }]);
+
+    if (txError) {
+      // Si es violación de unique constraint (23505), ya se había otorgado
+      if (txError.code === '23505') {
+        return { awarded: false, customer };
+      }
+      throw txError;
+    }
+
+    const nextBalance = (customer.stamps_balance || 0) + 1;
+    const nextTotal = (customer.total_stamps_earned || 0) + 1;
+
+    const { data: updatedCustomer, error: updError } = await supabase
+      .from('customers')
+      .update({
+        stamps_balance: nextBalance,
+        total_stamps_earned: nextTotal
+      })
+      .eq('id', customer.id)
+      .select()
+      .single();
+
+    if (updError) throw updError;
+    return { awarded: true, customer: updatedCustomer as Customer };
+  } catch (err) {
+    console.warn('Error otorgando sello de lealtad:', err);
+    return { awarded: false, customer };
+  }
+}
+
+export async function fetchLoyaltyCardByToken(
+  token: string
+): Promise<{ customer: Customer; transactions: LoyaltyTransaction[] } | null> {
+  if (!token?.trim()) return null;
+
+  if (isDemoMode) {
+    const custs = getLocalCustomers().map(hydrateCustomerLoyalty);
+    const found = custs.find(c => c.loyalty_token === token);
+    if (!found || !found.id) return null;
+    const txs = getLocalLoyaltyTransactions().filter(tx => tx.customer_id === found.id);
+    return { customer: found, transactions: txs };
+  }
+
+  try {
+    const { data: customer, error } = await supabase
+      .from('customers')
+      .select('*')
+      .eq('loyalty_token', token)
+      .single();
+
+    if (error || !customer) return null;
+
+    const { data: txs } = await supabase
+      .from('loyalty_transactions')
+      .select('*')
+      .eq('customer_id', customer.id)
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    return {
+      customer: customer as Customer,
+      transactions: (txs || []) as LoyaltyTransaction[]
+    };
+  } catch (err) {
+    console.error('Error cargando Loyalty Card por token:', err);
+    return null;
+  }
+}
+
+export async function fetchLoyaltyCardByPhone(
+  phone: string,
+  fallbackName?: string
+): Promise<{ customer: Customer; transactions: LoyaltyTransaction[] } | null> {
+  if (!phone?.trim()) return null;
+
+  const customer = await ensureCustomerLoyaltyRecord(fallbackName || 'Cliente', phone);
+  if (!customer || !customer.id) return null;
+
+  if (isDemoMode) {
+    const txs = getLocalLoyaltyTransactions().filter(tx => tx.customer_id === customer.id);
+    return { customer, transactions: txs };
+  }
+
+  try {
+    const { data: txs } = await supabase
+      .from('loyalty_transactions')
+      .select('*')
+      .eq('customer_id', customer.id)
+      .order('created_at', { ascending: false })
+      .limit(20);
+
+    return {
+      customer,
+      transactions: (txs || []) as LoyaltyTransaction[]
+    };
+  } catch {
+    return { customer, transactions: [] };
+  }
+}
+
+export async function redeemLoyaltyReward(
+  customerId: string,
+  orderId?: string,
+  note?: string
+): Promise<Customer> {
+  if (isDemoMode) {
+    const custs = getLocalCustomers();
+    const idx = custs.findIndex(c => c.id === customerId);
+    if (idx === -1) throw new Error('Cliente no encontrado');
+    const current = hydrateCustomerLoyalty(custs[idx]);
+    if ((current.stamps_balance || 0) < LOYALTY_STAMPS_GOAL) {
+      throw new Error(`El cliente necesita al menos ${LOYALTY_STAMPS_GOAL} sellos para canjear.`);
+    }
+    current.stamps_balance = (current.stamps_balance || 0) - LOYALTY_STAMPS_GOAL;
+    current.rewards_redeemed = (current.rewards_redeemed || 0) + 1;
+    current.updated_at = new Date().toISOString();
+    custs[idx] = current;
+    saveLocalCustomers(custs);
+
+    const txs = getLocalLoyaltyTransactions();
+    txs.unshift({
+      id: `ltx-${Date.now()}`,
+      customer_id: customerId,
+      order_id: orderId || null,
+      type: 'redeem',
+      stamps: -LOYALTY_STAMPS_GOAL,
+      note: note || `Canje: ${LOYALTY_REWARD_LABEL}`,
+      created_at: new Date().toISOString()
+    });
+    saveLocalLoyaltyTransactions(txs);
+    return current;
+  }
+
+  const { data: customer, error: fetchErr } = await supabase
+    .from('customers')
+    .select('*')
+    .eq('id', customerId)
+    .single();
+
+  if (fetchErr || !customer) throw new Error('Cliente no encontrado');
+  const currentBalance = customer.stamps_balance || 0;
+  if (currentBalance < LOYALTY_STAMPS_GOAL) {
+    throw new Error(`El cliente necesita al menos ${LOYALTY_STAMPS_GOAL} sellos para canjear.`);
+  }
+
+  const { error: txErr } = await supabase
+    .from('loyalty_transactions')
+    .insert([{
+      customer_id: customerId,
+      order_id: orderId || null,
+      type: 'redeem',
+      stamps: -LOYALTY_STAMPS_GOAL,
+      note: note || `Canje: ${LOYALTY_REWARD_LABEL}`
+    }]);
+
+  if (txErr) throw txErr;
+
+  const { data: updated, error: updErr } = await supabase
+    .from('customers')
+    .update({
+      stamps_balance: currentBalance - LOYALTY_STAMPS_GOAL,
+      rewards_redeemed: (customer.rewards_redeemed || 0) + 1
+    })
+    .eq('id', customerId)
+    .select()
+    .single();
+
+  if (updErr) throw updErr;
+  return updated as Customer;
+}
+
+export async function adjustLoyaltyStamps(
+  customerId: string,
+  delta: number,
+  note?: string
+): Promise<Customer> {
+  if (delta === 0) throw new Error('El ajuste debe ser distinto de 0');
+  const txType: LoyaltyTransactionType = delta > 0 ? 'manual_add' : 'manual_remove';
+
+  if (isDemoMode) {
+    const custs = getLocalCustomers();
+    const idx = custs.findIndex(c => c.id === customerId);
+    if (idx === -1) throw new Error('Cliente no encontrado');
+    const current = hydrateCustomerLoyalty(custs[idx]);
+    const nextBalance = Math.max(0, (current.stamps_balance || 0) + delta);
+    current.stamps_balance = nextBalance;
+    if (delta > 0) {
+      current.total_stamps_earned = (current.total_stamps_earned || 0) + delta;
+    }
+    current.updated_at = new Date().toISOString();
+    custs[idx] = current;
+    saveLocalCustomers(custs);
+
+    const txs = getLocalLoyaltyTransactions();
+    txs.unshift({
+      id: `ltx-${Date.now()}`,
+      customer_id: customerId,
+      order_id: null,
+      type: txType,
+      stamps: delta,
+      note: note || (delta > 0 ? 'Ajuste manual (+1 sello)' : 'Ajuste manual (-1 sello)'),
+      created_at: new Date().toISOString()
+    });
+    saveLocalLoyaltyTransactions(txs);
+    return current;
+  }
+
+  const { data: customer, error: fetchErr } = await supabase
+    .from('customers')
+    .select('*')
+    .eq('id', customerId)
+    .single();
+
+  if (fetchErr || !customer) throw new Error('Cliente no encontrado');
+  const currentBalance = customer.stamps_balance || 0;
+  const nextBalance = Math.max(0, currentBalance + delta);
+  const actualDelta = nextBalance - currentBalance;
+  if (actualDelta === 0) return customer as Customer;
+
+  const { error: txErr } = await supabase
+    .from('loyalty_transactions')
+    .insert([{
+      customer_id: customerId,
+      order_id: null,
+      type: txType,
+      stamps: actualDelta,
+      note: note || (actualDelta > 0 ? `Ajuste manual (+${actualDelta} sello)` : `Ajuste manual (${actualDelta} sello)`)
+    }]);
+
+  if (txErr) throw txErr;
+
+  const { data: updated, error: updErr } = await supabase
+    .from('customers')
+    .update({
+      stamps_balance: nextBalance,
+      total_stamps_earned: actualDelta > 0
+        ? (customer.total_stamps_earned || 0) + actualDelta
+        : (customer.total_stamps_earned || 0)
+    })
+    .eq('id', customerId)
+    .select()
+    .single();
+
+  if (updErr) throw updErr;
+  return updated as Customer;
+}
+
+export function generateLoyaltyWhatsAppLink(customer: Customer): string {
+  let cleanPhone = normalizePhoneDigits(customer.phone);
+  if (cleanPhone.length === 10) {
+    cleanPhone = '52' + cleanPhone;
+  }
+  const stamps = customer.stamps_balance || 0;
+  const cardUrl = `${window.location.origin}/tarjeta/${customer.loyalty_token}`;
+  const remaining = Math.max(0, LOYALTY_STAMPS_GOAL - stamps);
+  const statusLine =
+    stamps >= LOYALTY_STAMPS_GOAL
+      ? `¡Felicidades! Ya completaste tus ${LOYALTY_STAMPS_GOAL} sellos y tienes disponible: ${LOYALTY_REWARD_LABEL} en tu próxima orden.`
+      : `Llevas ${stamps} de ${LOYALTY_STAMPS_GOAL} sellos (te faltan ${remaining} para tu ${LOYALTY_REWARD_LABEL}).`;
+
+  const text = `MR CLEAN SNEAKERS\n\nHola ${customer.name}, te compartimos tu Loyalty Card digital.\n\n${statusLine}\n\nConsulta tus sellos y tu código QR personal aquí:\n${cardUrl}`;
+  return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`;
+}
+
 
 
 

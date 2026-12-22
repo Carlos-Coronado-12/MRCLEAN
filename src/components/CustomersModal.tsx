@@ -1,8 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { Customer } from '../types/database';
-import { fetchCustomers, saveCustomer, deleteCustomer } from '../services/orderService';
+import {
+  fetchCustomers,
+  saveCustomer,
+  deleteCustomer,
+  adjustLoyaltyStamps,
+  redeemLoyaltyReward,
+  generateLoyaltyWhatsAppLink,
+  LOYALTY_STAMPS_GOAL,
+  LOYALTY_REWARD_LABEL
+} from '../services/orderService';
 import { WhatsAppIcon } from './WhatsAppIcon';
-import { X, Search, Plus, UserCheck, Trash2, Edit3, Save, Loader2, Sparkles, Phone, FileText } from 'lucide-react';
+import { X, Search, Plus, UserCheck, Trash2, Edit3, Save, Loader2, Sparkles, Phone, FileText, Crown, Gift, ExternalLink, Copy, Check, Minus } from 'lucide-react';
 
 interface CustomersModalProps {
   onClose: () => void;
@@ -25,6 +34,8 @@ export const CustomersModal: React.FC<CustomersModalProps> = ({
   const [notesInput, setNotesInput] = useState('');
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [loyaltyBusyId, setLoyaltyBusyId] = useState<string | null>(null);
+  const [copiedLoyaltyId, setCopiedLoyaltyId] = useState<string | null>(null);
 
   useEffect(() => {
     loadCustomersData();
@@ -117,6 +128,43 @@ export const CustomersModal: React.FC<CustomersModalProps> = ({
     } catch (err) {
       console.warn('Error eliminando cliente:', err);
     }
+  };
+
+  const handleAdjustStamp = async (cust: Customer, delta: number) => {
+    if (!cust.id) return;
+    setLoyaltyBusyId(cust.id);
+    try {
+      const updated = await adjustLoyaltyStamps(cust.id, delta);
+      setCustomers(prev => prev.map(c => (c.id === cust.id ? { ...c, ...updated } : c)));
+    } catch (err: any) {
+      alert(err.message || 'No se pudo actualizar los sellos');
+    } finally {
+      setLoyaltyBusyId(null);
+    }
+  };
+
+  const handleRedeemReward = async (cust: Customer) => {
+    if (!cust.id) return;
+    if (!window.confirm(`¿Canjear "${LOYALTY_REWARD_LABEL}" para ${cust.name}? Se descontarán ${LOYALTY_STAMPS_GOAL} sellos.`)) {
+      return;
+    }
+    setLoyaltyBusyId(cust.id);
+    try {
+      const updated = await redeemLoyaltyReward(cust.id);
+      setCustomers(prev => prev.map(c => (c.id === cust.id ? { ...c, ...updated } : c)));
+    } catch (err: any) {
+      alert(err.message || 'No se pudo canjear el premio');
+    } finally {
+      setLoyaltyBusyId(null);
+    }
+  };
+
+  const handleCopyLoyaltyUrl = (cust: Customer) => {
+    if (!cust.loyalty_token) return;
+    const url = `${window.location.origin}/tarjeta/${cust.loyalty_token}`;
+    navigator.clipboard.writeText(url);
+    setCopiedLoyaltyId(cust.id || cust.phone);
+    setTimeout(() => setCopiedLoyaltyId(null), 2000);
   };
 
   const filteredCustomers = customers.filter(c =>
@@ -323,6 +371,135 @@ export const CustomersModal: React.FC<CustomersModalProps> = ({
                         {cust.notes}
                       </p>
                     )}
+
+                    {/* Loyalty Card Strip */}
+                    {(() => {
+                      const stamps = cust.stamps_balance || 0;
+                      const hasReward = stamps >= LOYALTY_STAMPS_GOAL;
+                      const filled = hasReward ? LOYALTY_STAMPS_GOAL : Math.min(stamps, LOYALTY_STAMPS_GOAL);
+                      const isBusy = loyaltyBusyId === cust.id;
+                      const isCopied = copiedLoyaltyId === (cust.id || cust.phone);
+
+                      return (
+                        <div className="mt-3 p-2.5 rounded-xl bg-dark-900 border border-gold-500/20 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-gold-400">
+                              <Crown className="w-3 h-3" />
+                              Loyalty Card
+                            </span>
+                            {hasReward ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                                <Gift className="w-3 h-3" />
+                                Premio listo ({stamps}/{LOYALTY_STAMPS_GOAL})
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-mono font-bold text-slate-300">
+                                {stamps} / {LOYALTY_STAMPS_GOAL} sellos
+                              </span>
+                            )}
+                          </div>
+
+                          {/* 5 mini stamp dots + gift */}
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1">
+                              {Array.from({ length: LOYALTY_STAMPS_GOAL }).map((_, i) => (
+                                <span
+                                  key={i}
+                                  className={`w-4 h-4 rounded-md border flex items-center justify-center text-[9px] font-bold ${
+                                    i < filled
+                                      ? 'bg-gold-400 border-gold-300 text-slate-950'
+                                      : 'bg-dark-950 border-dark-700 text-slate-600'
+                                  }`}
+                                >
+                                  {i < filled ? '✓' : i + 1}
+                                </span>
+                              ))}
+                              <span
+                                className={`w-4 h-4 rounded-md border flex items-center justify-center ${
+                                  hasReward
+                                    ? 'bg-emerald-400 border-emerald-300 text-slate-950'
+                                    : 'bg-gold-500/10 border-gold-500/30 text-gold-400'
+                                }`}
+                                title={LOYALTY_REWARD_LABEL}
+                              >
+                                <Gift className="w-2.5 h-2.5" />
+                              </span>
+                            </div>
+
+                            {cust.id && (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={isBusy || stamps <= 0}
+                                  onClick={() => handleAdjustStamp(cust, -1)}
+                                  className="p-1 rounded-md bg-dark-950 hover:bg-dark-800 border border-dark-700 text-slate-400 hover:text-rose-400 disabled:opacity-30"
+                                  title="Quitar 1 sello"
+                                >
+                                  <Minus className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleAdjustStamp(cust, 1)}
+                                  className="p-1 rounded-md bg-dark-950 hover:bg-dark-800 border border-dark-700 text-slate-300 hover:text-gold-400 disabled:opacity-30"
+                                  title="Sumar 1 sello manual"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Acciones de Loyalty Card */}
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-dark-800">
+                            {cust.loyalty_token && (
+                              <>
+                                <a
+                                  href={`/tarjeta/${cust.loyalty_token}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-dark-950 hover:bg-dark-800 border border-dark-700 text-[10px] font-semibold text-slate-300 hover:text-gold-400"
+                                  title="Abrir tarjeta digital"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                  Tarjeta
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyLoyaltyUrl(cust)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-dark-950 hover:bg-dark-800 border border-dark-700 text-[10px] font-semibold text-slate-300 hover:text-gold-400"
+                                  title="Copiar enlace de la tarjeta"
+                                >
+                                  {isCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                                  {isCopied ? 'Copiado' : 'Link'}
+                                </button>
+                                <a
+                                  href={generateLoyaltyWhatsAppLink(cust)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-[10px] font-semibold text-emerald-400"
+                                  title="Enviar Loyalty Card por WhatsApp"
+                                >
+                                  <WhatsAppIcon className="w-3 h-3 fill-emerald-400" />
+                                  Enviar
+                                </a>
+                              </>
+                            )}
+                            {hasReward && cust.id && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleRedeemReward(cust)}
+                                className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-extrabold disabled:opacity-50"
+                              >
+                                <Gift className="w-3 h-3" />
+                                Canjear (-{LOYALTY_STAMPS_GOAL})
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {onSelectCustomerForNewOrder && (

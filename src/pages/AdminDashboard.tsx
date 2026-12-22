@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Order, OrderStatus, PickupRequest } from '../types/database';
-import { fetchOrders, updateOrderStatus, generateWhatsAppLink, deleteOrder, fetchPickupRequests } from '../services/orderService';
+import { Order, OrderStatus, PickupRequest, Customer } from '../types/database';
+import { fetchOrders, updateOrderStatus, generateWhatsAppLink, deleteOrder, fetchPickupRequests, fetchCustomers } from '../services/orderService';
 import { Header } from '../components/Header';
 import { StatusBadge, PaymentStatusBadge, STATUS_CONFIG } from '../components/StatusBadge';
 import { OrderFormModal } from '../components/OrderFormModal';
@@ -42,6 +42,7 @@ export const AdminDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout })
   const [isReviewsOpen, setIsReviewsOpen] = useState(false);
   const [isPickupsOpen, setIsPickupsOpen] = useState(false);
   const [pendingPickupsCount, setPendingPickupsCount] = useState(0);
+  const [customers, setCustomers] = useState<Customer[]>([]);
 
 
 
@@ -55,17 +56,32 @@ export const AdminDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout })
   const loadOrdersData = async () => {
     setLoading(true);
     try {
-      const [ordersData, pickupsData] = await Promise.all([
+      const [ordersData, pickupsData, customersData] = await Promise.all([
         fetchOrders(),
-        fetchPickupRequests()
+        fetchPickupRequests(),
+        fetchCustomers()
       ]);
       setOrders(ordersData);
       setPendingPickupsCount(pickupsData.filter(p => p.status === 'pending').length);
+      setCustomers(customersData);
     } catch (e) {
       console.error('Error cargando datos del dashboard:', e);
     } finally {
       setLoading(false);
     }
+  };
+
+  const getCustomerLoyaltyStamps = (phone?: string): number | undefined => {
+    const clean = (phone || '').replace(/\D/g, '');
+    if (!clean) return undefined;
+    const last10 = clean.length >= 10 ? clean.slice(-10) : clean;
+    const found = customers.find(c => {
+      const cDigits = (c.phone || '').replace(/\D/g, '');
+      if (!cDigits) return false;
+      if (cDigits === clean) return true;
+      return cDigits.length >= 10 && cDigits.slice(-10) === last10;
+    });
+    return typeof found?.stamps_balance === 'number' ? found.stamps_balance : undefined;
   };
 
   const handleCreateOrder = () => {
@@ -94,6 +110,9 @@ export const AdminDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout })
     try {
       const { order: updated } = await updateOrderStatus(orderId, newStatus);
       setOrders(prev => prev.map(o => o.id === orderId ? updated : o));
+      if (newStatus === 'delivered') {
+        fetchCustomers().then(setCustomers).catch(() => {});
+      }
     } catch (err) {
       console.error('Error al cambiar estado:', err);
     }
@@ -445,7 +464,11 @@ export const AdminDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout })
                                   ? 'ready'
                                   : order.status === 'delivered'
                                   ? 'delivered'
-                                  : 'new_order'
+                                  : 'new_order',
+                                undefined,
+                                order.status === 'delivered'
+                                  ? getCustomerLoyaltyStamps(order.customer_phone)
+                                  : undefined
                               )}
                               target="_blank"
                               rel="noreferrer"

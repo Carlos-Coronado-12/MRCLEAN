@@ -6,15 +6,17 @@ import {
   generateWhatsAppLink,
   fetchReviewByOrderId,
   fetchReviewByOrderNumber,
-  createReview
+  createReview,
+  fetchLoyaltyCardByPhone
 } from '../services/orderService';
-import { Order, OrderStatus, Review } from '../types/database';
+import { Order, OrderStatus, Review, Customer } from '../types/database';
 import { STATUS_CONFIG, PaymentStatusBadge } from '../components/StatusBadge';
 import { WhatsAppIcon } from '../components/WhatsAppIcon';
+import { LoyaltyCardVisual } from '../components/LoyaltyCardVisual';
 import {
   Crown, Sparkles, Calendar, Clock, CheckCircle2, Package, ShieldCheck,
   AlertCircle, Image as ImageIcon, Star, ThumbsUp, ThumbsDown, MessageSquare,
-  Send, Heart, Award, ArrowDown
+  Send, Heart, Award, ArrowDown, ExternalLink
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -46,6 +48,7 @@ export const ClientOrderView: React.FC = () => {
   const { token } = useParams<{ token: string }>();
   const location = useLocation();
   const [order, setOrder] = useState<Order | null>(null);
+  const [loyaltyCustomer, setLoyaltyCustomer] = useState<Customer | null>(null);
   const [storePhone, setStorePhone] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -103,10 +106,16 @@ export const ClientOrderView: React.FC = () => {
         setOrder(data);
 
         // Buscar si ya tiene una reseña registrada
-        const review = await fetchReviewByOrderId(data.id) || await fetchReviewByOrderNumber(data.order_number);
+        const [review, loyaltyData] = await Promise.all([
+          fetchReviewByOrderId(data.id).then(r => r || fetchReviewByOrderNumber(data.order_number)),
+          fetchLoyaltyCardByPhone(data.customer_phone, data.customer_name).catch(() => null)
+        ]);
         if (review) {
           setExistingReview(review);
           setReviewSuccess(true);
+        }
+        if (loyaltyData?.customer) {
+          setLoyaltyCustomer(loyaltyData.customer);
         }
 
         if (data.status === 'ready' || data.status === 'delivered') {
@@ -334,6 +343,23 @@ export const ClientOrderView: React.FC = () => {
                 })}
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Loyalty Card Widget */}
+        {loyaltyCustomer && (
+          <div className="space-y-2.5">
+            <LoyaltyCardVisual customer={loyaltyCustomer} compact />
+            {loyaltyCustomer.loyalty_token && (
+              <Link
+                to={`/tarjeta/${loyaltyCustomer.loyalty_token}`}
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-dark-900 hover:bg-dark-800 border border-gold-500/30 text-gold-400 font-bold text-xs transition-all"
+              >
+                <Crown className="w-4 h-4" />
+                Ver mi Loyalty Card completa, QR e historial
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+            )}
           </div>
         )}
 

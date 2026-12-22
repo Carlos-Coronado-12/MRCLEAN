@@ -49,8 +49,24 @@ export interface Customer {
   name: string;
   phone: string;
   notes?: string | null;
+  loyalty_token?: string;
+  stamps_balance?: number;
+  total_stamps_earned?: number;
+  rewards_redeemed?: number;
   created_at?: string;
   updated_at?: string;
+}
+
+export type LoyaltyTransactionType = 'earn' | 'redeem' | 'manual_add' | 'manual_remove';
+
+export interface LoyaltyTransaction {
+  id: string;
+  customer_id: string;
+  order_id?: string | null;
+  type: LoyaltyTransactionType;
+  stamps: number;
+  note?: string | null;
+  created_at: string;
 }
 
 export interface Product {

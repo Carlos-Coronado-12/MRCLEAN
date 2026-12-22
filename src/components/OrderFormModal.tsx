@@ -1,7 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { Order, OrderItem, OrderStatus, PaymentMethod, PaymentStatus, Customer, Product, PickupRequest, Promotion } from '../types/database';
-import { saveOrder, uploadOrderPhoto, fetchCustomers, fetchProducts, fetchPromotions } from '../services/orderService';
-import { X, Plus, Trash2, Camera, Upload, Loader2, Sparkles, UserCheck, ChevronDown, Tag, Flame, Percent, RotateCcw, Check, Gift, DollarSign } from 'lucide-react';
+import {
+  saveOrder,
+  uploadOrderPhoto,
+  fetchCustomers,
+  fetchProducts,
+  fetchPromotions,
+  redeemLoyaltyReward,
+  LOYALTY_STAMPS_GOAL,
+  LOYALTY_REWARD_LABEL
+} from '../services/orderService';
+import { X, Plus, Trash2, Camera, Upload, Loader2, Sparkles, UserCheck, ChevronDown, Tag, Flame, Percent, RotateCcw, Check, Gift, DollarSign, Crown } from 'lucide-react';
 
 interface OrderFormModalProps {
   orderToEdit?: Order | null;
@@ -45,6 +54,8 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
   );
   const [customersList, setCustomersList] = useState<Customer[]>([]);
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
+  const [applyLoyaltyReward, setApplyLoyaltyReward] = useState(false);
+  const [preLoyaltyItemSnapshot, setPreLoyaltyItemSnapshot] = useState<{ price: number; service_name: string } | null>(null);
 
   const [receptionDate, setReceptionDate] = useState(
     orderToEdit?.reception_date 
@@ -407,6 +418,49 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
     handleItemChange(itemIndex, type === 'before' ? 'before_photos' : 'after_photos', filtered);
   };
 
+  // Detectar cliente existente por teléfono para mostrar su estado de Loyalty Card
+  const matchedLoyaltyCustomer = (() => {
+    const cleanInput = customerPhone.replace(/\D/g, '');
+    if (cleanInput.length < 7) return null;
+    const last10 = cleanInput.length >= 10 ? cleanInput.slice(-10) : cleanInput;
+    return customersList.find(c => {
+      const cDigits = (c.phone || '').replace(/\D/g, '');
+      if (!cDigits) return false;
+      if (cDigits === cleanInput) return true;
+      return cDigits.length >= 10 && cDigits.slice(-10) === last10;
+    }) || null;
+  })();
+
+  const handleToggleLoyaltyReward = () => {
+    if (!applyLoyaltyReward) {
+      if (items.length > 0) {
+        setPreLoyaltyItemSnapshot({
+          price: Number(items[0].price) || 0,
+          service_name: items[0].service_name || 'Limpieza Sencilla'
+        });
+        const updated = [...items];
+        updated[0] = {
+          ...updated[0],
+          service_name: `${LOYALTY_REWARD_LABEL} (Loyalty Card)`,
+          price: 0
+        };
+        setItems(updated);
+      }
+      setApplyLoyaltyReward(true);
+    } else {
+      if (items.length > 0 && preLoyaltyItemSnapshot) {
+        const updated = [...items];
+        updated[0] = {
+          ...updated[0],
+          service_name: preLoyaltyItemSnapshot.service_name,
+          price: preLoyaltyItemSnapshot.price
+        };
+        setItems(updated);
+      }
+      setApplyLoyaltyReward(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customerName.trim()) {
@@ -431,6 +485,10 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
         const promoTag = `[Promo: ${appliedPromo.title} - ${appliedPromo.details}]`;
         finalNotes = finalNotes ? `${finalNotes}\n${promoTag}` : promoTag;
       }
+      if (applyLoyaltyReward && matchedLoyaltyCustomer && !finalNotes.includes('Premio Loyalty')) {
+        const loyaltyTag = `[Premio Loyalty: ${LOYALTY_REWARD_LABEL} (-${LOYALTY_STAMPS_GOAL} sellos)]`;
+        finalNotes = finalNotes ? `${finalNotes}\n${loyaltyTag}` : loyaltyTag;
+      }
 
       const orderPayload: Partial<Order> = {
         id: orderToEdit?.id,
@@ -447,6 +505,15 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
       };
 
       const savedOrder = await saveOrder(orderPayload, items);
+
+      if (applyLoyaltyReward && matchedLoyaltyCustomer?.id) {
+        await redeemLoyaltyReward(
+          matchedLoyaltyCustomer.id,
+          savedOrder.id,
+          `Canje en orden #${savedOrder.order_number}: ${LOYALTY_REWARD_LABEL}`
+        ).catch(err => console.warn('Aviso al canjear Loyalty:', err));
+      }
+
       onSuccess(savedOrder);
     } catch (err: any) {
       console.error('Error guardando pedido:', err);
@@ -618,6 +685,58 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                 />
               </div>
             </div>
+
+            {/* Banner de Loyalty Card del Cliente */}
+            {matchedLoyaltyCustomer && (
+              <div
+                className={`mt-3 p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                  (matchedLoyaltyCustomer.stamps_balance || 0) >= LOYALTY_STAMPS_GOAL
+                    ? 'bg-emerald-500/10 border-emerald-500/40'
+                    : 'bg-dark-900 border-gold-500/20'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className={`p-2 rounded-lg shrink-0 ${
+                      (matchedLoyaltyCustomer.stamps_balance || 0) >= LOYALTY_STAMPS_GOAL
+                        ? 'bg-emerald-500/20 text-emerald-400'
+                        : 'bg-gold-500/15 text-gold-400'
+                    }`}
+                  >
+                    {(matchedLoyaltyCustomer.stamps_balance || 0) >= LOYALTY_STAMPS_GOAL ? (
+                      <Gift className="w-4 h-4" />
+                    ) : (
+                      <Crown className="w-4 h-4" />
+                    )}
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-slate-100">
+                      Loyalty Card: {matchedLoyaltyCustomer.stamps_balance || 0} / {LOYALTY_STAMPS_GOAL} sellos
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      {(matchedLoyaltyCustomer.stamps_balance || 0) >= LOYALTY_STAMPS_GOAL
+                        ? `¡Tiene disponible: ${LOYALTY_REWARD_LABEL}!`
+                        : `Le faltan ${Math.max(0, LOYALTY_STAMPS_GOAL - (matchedLoyaltyCustomer.stamps_balance || 0))} órdenes entregadas para su limpieza gratis.`}
+                    </p>
+                  </div>
+                </div>
+
+                {!isEditing && (matchedLoyaltyCustomer.stamps_balance || 0) >= LOYALTY_STAMPS_GOAL && (
+                  <button
+                    type="button"
+                    onClick={handleToggleLoyaltyReward}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all shrink-0 flex items-center gap-1.5 ${
+                      applyLoyaltyReward
+                        ? 'bg-emerald-400 text-slate-950 shadow-md'
+                        : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40'
+                    }`}
+                  >
+                    {applyLoyaltyReward ? <Check className="w-3.5 h-3.5" /> : <Gift className="w-3.5 h-3.5" />}
+                    {applyLoyaltyReward ? 'Premio Aplicado (-5 sellos)' : `Canjear Premio (-${LOYALTY_STAMPS_GOAL})`}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Seccion 2: Pares de Tenis y Servicios */}

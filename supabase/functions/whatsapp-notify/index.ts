@@ -105,7 +105,25 @@ serve(async (req) => {
     } else if (event_type === 'delivered') {
       templateName = 'mr_clean_pedido_entregado';
       const reviewUrl = `${publicUrl}#resena`;
-      fallbackText = `MR CLEAN SNEAKERS\n\nMuchas gracias por tu preferencia, ${order.customer_name}.\n\nTu orden #${order.order_number} ha sido completada y entregada con éxito. Esperamos que disfrutes tus tenis como nuevos.\n\nTu opinión es muy importante para nosotros.\nNos encantaría conocer tu experiencia. Por favor, déjanos tu reseña y calificación en el siguiente enlace:\n\n${reviewUrl}\n\n¡No olvides seguirnos en Instagram! Síguenos para conocer nuestros trabajos, promociones y novedades. Nos encuentras como @mr.clean_sneakerss.\nhttps://www.instagram.com/mr.clean_sneakerss?fqnt=MXdzZ3A0amJ1c2x5dw%3D%3D&utm_source=qr\n\n¡Esperamos verte pronto de nuevo! Gracias por confiar en MR CLEAN SNEAKERS.`;
+      let loyaltyFooter = '';
+      const { data: loyaltyCust } = await supabase
+        .from('customers')
+        .select('stamps_balance')
+        .eq('phone', order.customer_phone)
+        .maybeSingle();
+      if (loyaltyCust && typeof loyaltyCust.stamps_balance === 'number') {
+        const stamps = loyaltyCust.stamps_balance;
+        const goal = 5;
+        const remaining = Math.max(0, goal - stamps);
+        if (stamps >= goal) {
+          loyaltyFooter = `\n\nLoyalty Card: ¡Felicidades! Ya completaste tus ${goal} sellos y tienes 1 limpieza básica gratis disponible en tu próxima orden.`;
+        } else if (remaining === 1) {
+          loyaltyFooter = `\n\nLoyalty Card: Llevas ${stamps}/${goal} sellos, solo te falta 1 sello para tu limpieza básica gratis.`;
+        } else {
+          loyaltyFooter = `\n\nLoyalty Card: Llevas ${stamps}/${goal} sellos, te faltan ${remaining} sellos para tu limpieza básica gratis.`;
+        }
+      }
+      fallbackText = `MR CLEAN SNEAKERS\n\nMuchas gracias por tu preferencia, ${order.customer_name}.\n\nTu orden #${order.order_number} ha sido completada y entregada con éxito. Esperamos que disfrutes tus tenis como nuevos.\n\nTu opinión es muy importante para nosotros.\nNos encantaría conocer tu experiencia. Por favor, déjanos tu reseña y calificación en el siguiente enlace:\n\n${reviewUrl}\n\n¡No olvides seguirnos en Instagram! Síguenos para conocer nuestros trabajos, promociones y novedades. Nos encuentras como @mr.clean_sneakerss.\nhttps://www.instagram.com/mr.clean_sneakerss?fqnt=MXdzZ3A0amJ1c2x5dw%3D%3D&utm_source=qr\n\n¡Esperamos verte pronto de nuevo! Gracias por confiar en MR CLEAN SNEAKERS.${loyaltyFooter}`;
       parameters = [
         { type: "text", text: order.order_number }
       ];

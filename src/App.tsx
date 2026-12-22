@@ -4,6 +4,7 @@ import { AdminDashboard } from './pages/AdminDashboard';
 import { ClientOrderView } from './pages/ClientOrderView';
 import { SchedulePickupPage } from './pages/SchedulePickupPage';
 import { PastReviewPage } from './pages/PastReviewPage';
+import { LoyaltyCardPage } from './pages/LoyaltyCardPage';
 import { LoginPage } from './pages/LoginPage';
 import { supabase, isDemoMode } from './lib/supabaseClient';
 
@@ -68,6 +69,8 @@ export const App: React.FC = () => {
         <Route path="/opinion" element={<PastReviewPage />} />
         <Route path="/agendar" element={<SchedulePickupPage />} />
         <Route path="/colecta" element={<SchedulePickupPage />} />
+        <Route path="/tarjeta/:token" element={<LoyaltyCardPage />} />
+        <Route path="/loyalty/:token" element={<LoyaltyCardPage />} />
 
         {/* Panel Administrativo (Requiere login) */}
         <Route
