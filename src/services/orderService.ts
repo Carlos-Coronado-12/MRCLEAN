@@ -410,6 +410,13 @@ export async function updateOrderStatus(
 
     if (error) throw error;
 
+    // Otorgar sello de Loyalty Card ANTES de notificar por WhatsApp para que el conteo ya esté actualizado
+    if (newStatus === 'delivered' && updated) {
+      await awardLoyaltyStampForOrder(updated as Order).catch(err =>
+        console.warn('Loyalty stamp award warning:', err)
+      );
+    }
+
     let autoSent = false;
     // Intentar disparar Edge Function de WhatsApp si cambia a 'ready' o 'delivered'
     if (
@@ -424,12 +431,6 @@ export async function updateOrderStatus(
       } catch (e) {
         console.warn('Edge Function no conectada o en dev, usando aviso local:', e);
       }
-    }
-
-    if (newStatus === 'delivered' && updated) {
-      await awardLoyaltyStampForOrder(updated as Order).catch(err =>
-        console.warn('Loyalty stamp award warning:', err)
-      );
     }
 
     return { order: updated as Order, autoNotificationAttempted: autoSent };

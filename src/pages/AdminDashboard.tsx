@@ -71,16 +71,36 @@ export const AdminDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout })
     }
   };
 
-  const getCustomerLoyaltyStamps = (phone?: string): number | undefined => {
-    const clean = (phone || '').replace(/\D/g, '');
+  const getCustomerLoyaltyStamps = (phone?: string, customerName?: string): number | undefined => {
+    const rawPhone = (phone || '').trim();
+    const clean = rawPhone.replace(/\D/g, '');
     if (!clean) return undefined;
     const last10 = clean.length >= 10 ? clean.slice(-10) : clean;
-    const found = customers.find(c => {
-      const cDigits = (c.phone || '').replace(/\D/g, '');
-      if (!cDigits) return false;
-      if (cDigits === clean) return true;
-      return cDigits.length >= 10 && cDigits.slice(-10) === last10;
-    });
+    const normalizedName = (customerName || '').trim().toLowerCase();
+
+    // 1. Coincidencia exacta de teléfono
+    let found = customers.find(c => (c.phone || '').trim() === rawPhone);
+    // 2. Coincidencia exacta de dígitos
+    if (!found) {
+      found = customers.find(c => (c.phone || '').replace(/\D/g, '') === clean);
+    }
+    // 3. Últimos 10 dígitos + mismo nombre
+    if (!found && normalizedName) {
+      found = customers.find(c => {
+        const cDigits = (c.phone || '').replace(/\D/g, '');
+        return cDigits.length >= 10 && cDigits.slice(-10) === last10 && (c.name || '').trim().toLowerCase() === normalizedName;
+      });
+    }
+    // 4. Últimos 10 dígitos (prefiriendo quien tenga más sellos si hay duplicados)
+    if (!found) {
+      const matches = customers.filter(c => {
+        const cDigits = (c.phone || '').replace(/\D/g, '');
+        return cDigits.length >= 10 && cDigits.slice(-10) === last10;
+      });
+      if (matches.length > 0) {
+        found = matches.sort((a, b) => (b.stamps_balance || 0) - (a.stamps_balance || 0))[0];
+      }
+    }
     return typeof found?.stamps_balance === 'number' ? found.stamps_balance : undefined;
   };
 
@@ -111,7 +131,8 @@ export const AdminDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout })
       const { order: updated } = await updateOrderStatus(orderId, newStatus);
       setOrders(prev => prev.map(o => o.id === orderId ? updated : o));
       if (newStatus === 'delivered') {
-        fetchCustomers().then(setCustomers).catch(() => {});
+        const refreshedCustomers = await fetchCustomers().catch(() => null);
+        if (refreshedCustomers) setCustomers(refreshedCustomers);
       }
     } catch (err) {
       console.error('Error al cambiar estado:', err);
@@ -467,7 +488,7 @@ export const AdminDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout })
                                   : 'new_order',
                                 undefined,
                                 order.status === 'delivered'
-                                  ? getCustomerLoyaltyStamps(order.customer_phone)
+                                  ? getCustomerLoyaltyStamps(order.customer_phone, order.customer_name)
                                   : undefined
                               )}
                               target="_blank"
@@ -557,7 +578,10 @@ export const AdminDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout })
 
       {isCustomersOpen && (
         <CustomersModal
-          onClose={() => setIsCustomersOpen(false)}
+          onClose={() => {
+            setIsCustomersOpen(false);
+            fetchCustomers().then(setCustomers).catch(() => {});
+          }}
           onSelectCustomerForNewOrder={(cust) => {
             setOrderToEdit({
               customer_name: cust.name,

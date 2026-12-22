@@ -418,17 +418,31 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
     handleItemChange(itemIndex, type === 'before' ? 'before_photos' : 'after_photos', filtered);
   };
 
-  // Detectar cliente existente por teléfono para mostrar su estado de Loyalty Card
+  // Detectar cliente existente por teléfono para mostrar su estado de Loyalty Card (priorizando coincidencia exacta)
   const matchedLoyaltyCustomer = (() => {
-    const cleanInput = customerPhone.replace(/\D/g, '');
+    const rawPhone = customerPhone.trim();
+    const cleanInput = rawPhone.replace(/\D/g, '');
     if (cleanInput.length < 7) return null;
     const last10 = cleanInput.length >= 10 ? cleanInput.slice(-10) : cleanInput;
-    return customersList.find(c => {
-      const cDigits = (c.phone || '').replace(/\D/g, '');
-      if (!cDigits) return false;
-      if (cDigits === cleanInput) return true;
-      return cDigits.length >= 10 && cDigits.slice(-10) === last10;
-    }) || null;
+    const normalizedName = customerName.trim().toLowerCase();
+
+    return (
+      customersList.find(c => (c.phone || '').trim() === rawPhone) ||
+      customersList.find(c => (c.phone || '').replace(/\D/g, '') === cleanInput) ||
+      (normalizedName
+        ? customersList.find(c => {
+            const cDigits = (c.phone || '').replace(/\D/g, '');
+            return cDigits.length >= 10 && cDigits.slice(-10) === last10 && (c.name || '').trim().toLowerCase() === normalizedName;
+          })
+        : undefined) ||
+      customersList
+        .filter(c => {
+          const cDigits = (c.phone || '').replace(/\D/g, '');
+          return cDigits.length >= 10 && cDigits.slice(-10) === last10;
+        })
+        .sort((a, b) => (b.stamps_balance || 0) - (a.stamps_balance || 0))[0] ||
+      null
+    );
   })();
 
   const handleToggleLoyaltyReward = () => {
