@@ -78,7 +78,7 @@ serve(async (req) => {
       cleanPhone = '52' + cleanPhone; // Por defecto prefijo México si es 10 dígitos
     }
 
-    const publicUrl = `${Deno.env.get('PUBLIC_WEB_APP_URL') || 'https://mrclean.vercel.app'}/pedido/${order.public_token}`;
+    const publicUrl = `${Deno.env.get('PUBLIC_WEB_APP_URL') || 'https://mrclean-ashy.vercel.app'}/pedido/${order.public_token}`;
 
     // Construir mensaje o template payload según el evento
     let templateName = '';
@@ -104,7 +104,8 @@ serve(async (req) => {
       ];
     } else if (event_type === 'delivered') {
       templateName = 'mr_clean_pedido_entregado';
-      fallbackText = `*MR CLEAN SNEAKERS*\n\n¡Gracias por tu preferencia, *${order.customer_name}*!\n\nTu orden *#${order.order_number}* ha sido entregada con éxito. Esperamos que disfrutes tus tenis impecables.\n\n¡Esperamos verte pronto de nuevo!`;
+      const reviewUrl = `${publicUrl}#resena`;
+      fallbackText = `MR CLEAN SNEAKERS\n\nMuchas gracias por tu preferencia, ${order.customer_name}.\n\nTu orden #${order.order_number} ha sido completada y entregada con éxito. Esperamos que disfrutes tus tenis como nuevos.\n\nTu opinión es muy importante para nosotros.\nNos encantaría conocer tu experiencia. Por favor, déjanos tu reseña y calificación en el siguiente enlace:\n\n${reviewUrl}\n\n¡No olvides seguirnos en Instagram! Síguenos para conocer nuestros trabajos, promociones y novedades. Nos encuentras como @mr.clean_sneakerss.\nhttps://www.instagram.com/mr.clean_sneakerss?fqnt=MXdzZ3A0amJ1c2x5dw%3D%3D&utm_source=qr\n\n¡Esperamos verte pronto de nuevo! Gracias por confiar en MR CLEAN SNEAKERS.`;
       parameters = [
         { type: "text", text: order.order_number }
       ];

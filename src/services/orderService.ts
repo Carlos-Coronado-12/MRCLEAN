@@ -475,7 +475,7 @@ export function generateWhatsAppLink(
     text = `*MR CLEAN SNEAKERS*\n\n¡Hola *${order.customer_name}*!\n\nTus tenis han quedado listos y están preparados para entrega.\n\n*Orden:* #${order.order_number}\n*Estado:* LISTO PARA ENTREGA${balanceNotice}\n\nConsulta los detalles y fotos finales aquí:\n${publicUrl}\n\n¡Te esperamos en tienda!`;
   } else if (eventType === 'delivered') {
     const reviewUrl = `${baseUrl}/pedido/${order.public_token}#resena`;
-    text = `*MR CLEAN SNEAKERS*\n\nMuchas gracias por tu preferencia, *${order.customer_name}*.\n\nTu orden *#${order.order_number}* ha sido completada y entregada con exito. Esperamos que disfrutes tus tenis como nuevos.\n\n*Tu opinion es muy importante para nosotros.*\nNos encantaria conocer tu experiencia. Por favor dejanos tu resena y calificacion en el siguiente enlace:\n${reviewUrl}\n\nEsperamos verte pronto de nuevo.`;
+    text = `MR CLEAN SNEAKERS\n\nMuchas gracias por tu preferencia, ${order.customer_name}.\n\nTu orden #${order.order_number} ha sido completada y entregada con éxito. Esperamos que disfrutes tus tenis como nuevos.\n\nTu opinión es muy importante para nosotros.\nNos encantaría conocer tu experiencia. Por favor, déjanos tu reseña y calificación en el siguiente enlace:\n\n${reviewUrl}\n\n¡No olvides seguirnos en Instagram! Síguenos para conocer nuestros trabajos, promociones y novedades. Nos encuentras como @mr.clean_sneakerss.\nhttps://www.instagram.com/mr.clean_sneakerss?fqnt=MXdzZ3A0amJ1c2x5dw%3D%3D&utm_source=qr\n\n¡Esperamos verte pronto de nuevo! Gracias por confiar en MR CLEAN SNEAKERS.`;
   } else if (eventType === 'contact_store') {
     text = `*MR CLEAN SNEAKERS*\n\n¡Hola! Me gustaría hacer otro pedido.`;
   } else {
