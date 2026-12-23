@@ -38,6 +38,10 @@ export interface BusinessSettings {
   id?: string;
   store_phone?: string;
   send_delivered_whatsapp: boolean;
+  vacation_mode?: boolean;
+  vacation_start_date?: string | null;
+  vacation_end_date?: string | null;
+  vacation_message?: string | null;
   whatsapp_phone_number_id?: string;
   whatsapp_access_token?: string;
   whatsapp_business_account_id?: string;

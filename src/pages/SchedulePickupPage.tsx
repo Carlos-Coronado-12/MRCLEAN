@@ -3,15 +3,35 @@ import {
   Sparkles, Calendar, Clock, MapPin, Phone, User, Package, Plus, Minus, Camera, 
   Trash2, CheckCircle2, ShieldCheck, ArrowRight, RefreshCw, Tag, Flame, Percent,
   Star, Award, ZoomIn, X, Sliders, ChevronRight, Check, Eye, ChevronLeft, CheckCircle,
-  MessageSquare, ArrowUp, ThumbsUp, Heart
+  MessageSquare, ArrowUp, ThumbsUp, Heart, CalendarOff, AlertTriangle
 } from 'lucide-react';
 import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { 
   createPickupRequest, fetchBusinessSettings, fetchProducts, fetchPromotions, 
   uploadOrderPhoto, generatePickupWhatsAppStoreLink, fetchPortfolioItems, fetchReviews 
 } from '../services/orderService';
-import { PickupRequest, Product, Promotion, PortfolioItem, Review } from '../types/database';
+import { PickupRequest, Product, Promotion, PortfolioItem, Review, BusinessSettings } from '../types/database';
 import confetti from 'canvas-confetti';
+
+function getTodayDateString(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function addDaysToDateString(dateStr: string, days: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, (d || 1) + days);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
+function formatDateEs(dateStr: string): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  return dt.toLocaleDateString('es-MX', { day: 'numeric', month: 'long' });
+}
 
 const TIME_SLOTS = [
   { id: 'morning', label: 'Mañana', hours: '9:00 AM - 1:00 PM', icon: '☀️' },
@@ -26,6 +46,12 @@ interface PickupPairItem {
 
 export const SchedulePickupPage: React.FC = () => {
   const [storePhone, setStorePhone] = useState<string>('6147324931');
+  const [vacationSettings, setVacationSettings] = useState<Pick<BusinessSettings, 'vacation_mode' | 'vacation_start_date' | 'vacation_end_date' | 'vacation_message'>>({
+    vacation_mode: false,
+    vacation_start_date: null,
+    vacation_end_date: null,
+    vacation_message: null
+  });
   const [availableProducts, setAvailableProducts] = useState<Product[]>([]);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [portfolio, setPortfolio] = useState<PortfolioItem[]>([]);
@@ -75,6 +101,24 @@ export const SchedulePickupPage: React.FC = () => {
 
       if (settings?.store_phone) {
         setStorePhone(settings.store_phone);
+      }
+      if (settings) {
+        const vMode = Boolean(settings.vacation_mode);
+        const vStart = settings.vacation_start_date || null;
+        const vEnd = settings.vacation_end_date || null;
+        setVacationSettings({
+          vacation_mode: vMode,
+          vacation_start_date: vStart,
+          vacation_end_date: vEnd,
+          vacation_message: settings.vacation_message || null
+        });
+
+        // Si el bloqueo de vacaciones está activo y la fecha preseleccionada cae dentro, moverla al día de regreso
+        const todayStr = getTodayDateString();
+        if (vMode && vStart && vEnd && todayStr <= vEnd) {
+          const resumeDate = addDaysToDateString(vEnd, 1);
+          setPreferredDate(prev => (prev >= vStart && prev <= vEnd ? resumeDate : prev));
+        }
       }
       if (prods && prods.length > 0) {
         setAvailableProducts(prods);
@@ -202,6 +246,35 @@ export const SchedulePickupPage: React.FC = () => {
     }
   };
 
+  const todayStr = getTodayDateString();
+  const isVacationActive = Boolean(
+    vacationSettings.vacation_mode &&
+    vacationSettings.vacation_start_date &&
+    vacationSettings.vacation_end_date &&
+    todayStr <= vacationSettings.vacation_end_date
+  );
+  const resumeDateStr =
+    isVacationActive && vacationSettings.vacation_end_date
+      ? addDaysToDateString(vacationSettings.vacation_end_date, 1)
+      : null;
+
+  const isSelectedDateBlocked = Boolean(
+    isVacationActive &&
+    vacationSettings.vacation_start_date &&
+    vacationSettings.vacation_end_date &&
+    preferredDate &&
+    preferredDate >= vacationSettings.vacation_start_date &&
+    preferredDate <= vacationSettings.vacation_end_date
+  );
+
+  const minSelectableDate =
+    isVacationActive &&
+    vacationSettings.vacation_start_date &&
+    resumeDateStr &&
+    todayStr >= vacationSettings.vacation_start_date
+      ? resumeDateStr
+      : todayStr;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -219,6 +292,12 @@ export const SchedulePickupPage: React.FC = () => {
     }
     if (!preferredDate) {
       alert('Por favor selecciona la fecha deseada.');
+      return;
+    }
+    if (isSelectedDateBlocked && resumeDateStr) {
+      alert(
+        `Las fechas del ${formatDateEs(vacationSettings.vacation_start_date!)} al ${formatDateEs(vacationSettings.vacation_end_date!)} no están disponibles por vacaciones. Por favor elige a partir del ${formatDateEs(resumeDateStr)}.`
+      );
       return;
     }
 
@@ -466,6 +545,32 @@ export const SchedulePickupPage: React.FC = () => {
           </div>
         </div>
 
+        {/* Aviso de Vacaciones (fechas bloqueadas, preventa habilitada para el regreso) */}
+        {isVacationActive && vacationSettings.vacation_start_date && vacationSettings.vacation_end_date && resumeDateStr && (
+          <div className="bg-gradient-to-r from-amber-500/15 via-gold-500/10 to-dark-900 border border-gold-400/50 rounded-2xl p-4 sm:p-5 shadow-gold-glow-sm flex items-start gap-3.5">
+            <div className="p-2.5 rounded-xl bg-gold-500/20 border border-gold-400/40 text-gold-300 shrink-0 mt-0.5">
+              <CalendarOff className="w-5 h-5" />
+            </div>
+            <div className="space-y-1.5 text-left">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-gold-300">
+                  Aviso de Vacaciones
+                </span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-dark-950/80 border border-gold-500/30 text-gold-200">
+                  {formatDateEs(vacationSettings.vacation_start_date)} – {formatDateEs(vacationSettings.vacation_end_date)}
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                {vacationSettings.vacation_message ||
+                  `Estaremos de vacaciones del ${formatDateEs(vacationSettings.vacation_start_date)} al ${formatDateEs(vacationSettings.vacation_end_date)}.`}
+              </p>
+              <p className="text-[11px] font-semibold text-emerald-400">
+                Puedes apartar tu lugar desde hoy para recolecciones a partir del {formatDateEs(resumeDateStr)}.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Banner de Promociones Activas */}
         {promotions.length > 0 && (
           <div className="space-y-2.5">
@@ -632,10 +737,30 @@ export const SchedulePickupPage: React.FC = () => {
                   <input
                     type="date"
                     required
+                    min={minSelectableDate}
                     value={preferredDate}
                     onChange={e => setPreferredDate(e.target.value)}
-                    className="w-full bg-dark-950 border border-dark-700 focus:border-gold-500 rounded-xl px-3.5 py-2.5 text-sm text-slate-100 outline-none transition-all"
+                    className={`w-full bg-dark-950 border rounded-xl px-3.5 py-2.5 text-sm text-slate-100 outline-none transition-all ${
+                      isSelectedDateBlocked
+                        ? 'border-rose-500 focus:border-rose-400'
+                        : 'border-dark-700 focus:border-gold-500'
+                    }`}
                   />
+                  {isSelectedDateBlocked && resumeDateStr && (
+                    <div className="mt-2 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <p className="text-[11px] text-rose-300 flex items-center gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        Esa fecha está bloqueada por vacaciones ({formatDateEs(vacationSettings.vacation_start_date!)} al {formatDateEs(vacationSettings.vacation_end_date!)}).
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setPreferredDate(resumeDateStr)}
+                        className="text-[11px] font-bold text-slate-950 bg-gold-400 hover:bg-gold-300 px-2.5 py-1 rounded-lg shrink-0 transition-colors"
+                      >
+                        Elegir {formatDateEs(resumeDateStr)}
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Save, Check, Settings } from 'lucide-react';
+import { X, Save, Check, Settings, CalendarOff } from 'lucide-react';
 import { WhatsAppIcon } from './WhatsAppIcon';
 import { BusinessSettings } from '../types/database';
 import { supabase, isDemoMode } from '../lib/supabaseClient';
@@ -11,7 +11,11 @@ interface SettingsModalProps {
 export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
   const [settings, setSettings] = useState<BusinessSettings>({
     store_phone: '6147324931',
-    send_delivered_whatsapp: true
+    send_delivered_whatsapp: true,
+    vacation_mode: false,
+    vacation_start_date: '2026-12-21',
+    vacation_end_date: '2027-01-04',
+    vacation_message: 'Estaremos de vacaciones del 21 de diciembre al 4 de enero. Ya puedes apartar tu recolección a partir del 5 de enero.'
   });
 
   const [loading, setLoading] = useState(true);
@@ -118,6 +122,75 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
               <p className="text-[11px] text-slate-400 mt-1">
                 Número al que te contactarán los clientes cuando presionen el botón de "Contactar a la Tienda".
               </p>
+            </div>
+
+            {/* Modo Vacaciones */}
+            <div className="p-4 rounded-xl bg-dark-950 border border-gold-500/25 space-y-3.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <div className="p-1.5 rounded-lg bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                    <CalendarOff className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-slate-100">Modo Vacaciones (Bloquear fechas)</p>
+                    <p className="text-[11px] text-slate-400">
+                      Bloquea días en /agendar y permite apartar a partir del regreso
+                    </p>
+                  </div>
+                </div>
+
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    checked={Boolean(settings.vacation_mode)}
+                    onChange={e => setSettings({ ...settings, vacation_mode: e.target.checked })}
+                  />
+                  <div className="w-10 h-5 bg-dark-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-gold-500" />
+                </label>
+              </div>
+
+              {settings.vacation_mode && (
+                <div className="space-y-3 pt-2 border-t border-dark-800">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                        Inicio de vacaciones
+                      </label>
+                      <input
+                        type="date"
+                        value={settings.vacation_start_date || ''}
+                        onChange={e => setSettings({ ...settings, vacation_start_date: e.target.value })}
+                        className="w-full px-3 py-2 bg-dark-900 border border-dark-700 focus:border-gold-400 rounded-lg text-xs text-slate-100 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                        Último día de vacaciones
+                      </label>
+                      <input
+                        type="date"
+                        value={settings.vacation_end_date || ''}
+                        onChange={e => setSettings({ ...settings, vacation_end_date: e.target.value })}
+                        className="w-full px-3 py-2 bg-dark-900 border border-dark-700 focus:border-gold-400 rounded-lg text-xs text-slate-100 outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                      Mensaje de aviso para clientes
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={settings.vacation_message || ''}
+                      onChange={e => setSettings({ ...settings, vacation_message: e.target.value })}
+                      placeholder="Ej: Estaremos de vacaciones del 21 al 4. Volvemos el 5 de enero."
+                      className="w-full px-3 py-2 bg-dark-900 border border-dark-700 focus:border-gold-400 rounded-lg text-xs text-slate-100 placeholder-slate-500 outline-none resize-none"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

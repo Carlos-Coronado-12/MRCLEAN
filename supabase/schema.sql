@@ -70,6 +70,10 @@ CREATE TABLE IF NOT EXISTS public.business_settings (
 
 -- Asegurar columna store_phone si la tabla ya existía previamente
 ALTER TABLE public.business_settings ADD COLUMN IF NOT EXISTS store_phone TEXT DEFAULT '6147324931';
+ALTER TABLE public.business_settings ADD COLUMN IF NOT EXISTS vacation_mode BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.business_settings ADD COLUMN IF NOT EXISTS vacation_start_date DATE;
+ALTER TABLE public.business_settings ADD COLUMN IF NOT EXISTS vacation_end_date DATE;
+ALTER TABLE public.business_settings ADD COLUMN IF NOT EXISTS vacation_message TEXT;
 
 -- Insertar fila inicial de configuración si no existe
 INSERT INTO public.business_settings (send_delivered_whatsapp, store_phone)
